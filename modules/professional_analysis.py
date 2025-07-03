@@ -14,7 +14,12 @@ def display_professional_analysis(analyzer: FinancialAnalyzer) -> None:
         st.warning("暂无数据进行分析")
         return
 
-        # 显示核心指标
+    # 合并同名的二级科目
+    summary = summary.groupby("二级科目标准").agg({"总金额": "sum", "交易次数": "sum"}).reset_index()
+    summary["占比(%)"] = summary["总金额"] / summary["总金额"].sum() * 100
+    summary = summary.sort_values(by="总金额", ascending=False)
+
+    # 显示核心指标
     st.markdown("### 📈 核心指标概览")
     col1, col2, col3, col4 = st.columns(4)
 
