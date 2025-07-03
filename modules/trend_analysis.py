@@ -1,6 +1,6 @@
 from typing import List, Optional, Dict, Tuple, Union, Any
 import streamlit as st
-from charts import create_subject_trend_chart
+from charts import create_subject_trend_chart, create_total_amount_trend_chart
 import pandas as pd
 from financial_analyzer import FinancialAnalyzer
 
@@ -200,7 +200,95 @@ def display_trend_analysis(analyzer: FinancialAnalyzer) -> None:
     
     # 显示趋势图表
     st.markdown("### 📊 主要科目月度趋势")
-    st.plotly_chart(create_subject_trend_chart(analyzer), use_container_width=True)
+    
+    # 根据状态显示不同的图表
+    if st.session_state.get('show_total_trend', False):
+        st.markdown("### 💰 总金额月度趋势（含预测）")
+        st.plotly_chart(create_total_amount_trend_chart(analyzer), use_container_width=True)
+    else:
+        st.plotly_chart(create_subject_trend_chart(analyzer), use_container_width=True)
+    
+    # 图表下方的切换按钮
+    col1, col2, col3 = st.columns([1, 2, 1])
+    with col2:
+        current_view = "总金额趋势" if st.session_state.get('show_total_trend', False) else "科目趋势"
+        button_text = "📊 切换到科目趋势" if st.session_state.get('show_total_trend', False) else "💰 切换到总金额趋势"
+        
+        if st.button(button_text, use_container_width=True, type="primary"):
+            st.session_state.show_total_trend = not st.session_state.get('show_total_trend', False)
+            st.rerun()
+    
+    # 总金额趋势专项分析（占满整行宽度）
+    if st.session_state.get('show_total_trend', False):
+        if analyzer.combined_df is not None and len(analyzer.combined_df) > 0:
+            filtered_df = analyzer.get_filtered_data_for_analysis()
+            filtered_df = filtered_df[filtered_df['借方'] > 0]
+            
+            if len(filtered_df) > 0:
+                # 按月汇总
+                monthly_total = filtered_df.groupby('月份中文')['借方'].sum()
+                
+                if len(monthly_total) > 0:
+                    st.markdown("#### 📊 总金额趋势分析")
+                    
+                    # 计算统计指标
+                    avg_amount = monthly_total.mean()
+                    max_amount = monthly_total.max()
+                    min_amount = monthly_total.min()
+                    std_amount = monthly_total.std()
+                    cv = std_amount / avg_amount if avg_amount > 0 else 0
+                    
+                    # 显示核心指标
+                    col1, col2, col3, col4 = st.columns(4)
+                    with col1:
+                        st.metric("月均总金额", f"¥{avg_amount:,.0f}")
+                    with col2:
+                        st.metric("最高月份", f"¥{max_amount:,.0f}")
+                    with col3:
+                        st.metric("最低月份", f"¥{min_amount:,.0f}")
+                    with col4:
+                        if cv < 0.2:
+                            st.metric("波动状态", "稳定", delta="变异系数 {:.3f}".format(cv))
+                        elif cv < 0.4:
+                            st.metric("波动状态", "一般", delta="变异系数 {:.3f}".format(cv))
+                        else:
+                            st.metric("波动状态", "较大", delta="变异系数 {:.3f}".format(cv))
+                    
+                    # 找出异常月份
+                    if len(monthly_total) >= 3:
+                        z_scores = (monthly_total - avg_amount) / std_amount
+                        abnormal_months = []
+                        
+                        for month in monthly_total.index:
+                            z_score = z_scores[month]
+                            if abs(z_score) > 1.5:  # Z-score > 1.5认为异常
+                                month_amount = monthly_total.loc[month]
+                                deviation = (month_amount - avg_amount) / avg_amount * 100
+                                abnormal_months.append({
+                                    'month': str(month),
+                                    'amount': float(month_amount),
+                                    'deviation': float(deviation),
+                                    'type': '偏高' if deviation > 0 else '偏低'
+                                })
+                        
+                        if abnormal_months:
+                            st.markdown("#### ⚠️ 异常月份分析")
+                            for abnormal in abnormal_months:
+                                if abnormal['type'] == '偏高':
+                                    st.warning(f"**{abnormal['month']}**: 总金额异常偏高 {abnormal['deviation']:+.1f}%（¥{abnormal['amount']:,.0f}）")
+                                else:
+                                    st.info(f"**{abnormal['month']}**: 总金额异常偏低 {abnormal['deviation']:+.1f}%（¥{abnormal['amount']:,.0f}）")
+                        else:
+                            st.success("✅ 总金额各月份均在正常范围内")
+                    
+                    # 提供专业建议
+                    st.markdown("#### 💡 总金额趋势建议")
+                    if cv < 0.2:
+                        st.success("🟢 **趋势良好**：总金额月度变化稳定，费用控制效果良好，可维持现有管控措施。")
+                    elif cv < 0.4:
+                        st.warning("🟡 **适度关注**：总金额存在一定波动，建议：\n- 分析波动较大月份的具体原因\n- 加强月度预算管控\n- 建立月度费用预警机制")
+                    else:
+                        st.error("🔴 **重点管控**：总金额波动较大，需要：\n- 立即核查异常月份的费用构成\n- 建立严格的费用审批制度\n- 按科目设置月度预算上限\n- 加强费用预算执行监控")
     
     # 分析说明
     st.markdown("### 📋 分析说明")

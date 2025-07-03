@@ -14,7 +14,8 @@ def display_professional_analysis(analyzer: FinancialAnalyzer) -> None:
         st.warning("暂无数据进行分析")
         return
 
-    # 合并同名的二级科目
+    # 保留费用大类信息用于后续分析，合并同名的二级科目
+    original_summary = summary.copy()  # 保留原始数据（包含费用大类）
     summary = summary.groupby("二级科目标准").agg({"总金额": "sum", "交易次数": "sum"}).reset_index()
     summary["占比(%)"] = summary["总金额"] / summary["总金额"].sum() * 100
     summary = summary.sort_values(by="总金额", ascending=False)
@@ -111,26 +112,35 @@ def display_professional_analysis(analyzer: FinancialAnalyzer) -> None:
 
     with col1:
         st.markdown("#### 费用结构评估")
-        sales_total: float = summary[
-            summary["费用大类"] == "销售费用"
-        ]["总金额"].sum()
-        admin_total: float = summary[
-            summary["费用大类"] == "管理费用"
-        ]["总金额"].sum()
+        # 使用原始数据（包含费用大类信息）进行分析
+        if '费用大类' in original_summary.columns:
+            try:
+                sales_total: float = original_summary[
+                    original_summary["费用大类"] == "销售费用"
+                ]["总金额"].sum()
+                admin_total: float = original_summary[
+                    original_summary["费用大类"] == "管理费用"
+                ]["总金额"].sum()
 
-        if sales_total > 0 and admin_total > 0:
-            sales_ratio: float = sales_total / total_amount * 100
-            admin_ratio: float = admin_total / total_amount * 100
+                if sales_total > 0 and admin_total > 0:
+                    sales_ratio: float = sales_total / total_amount * 100
+                    admin_ratio: float = admin_total / total_amount * 100
 
-            st.write(f"• 销售费用占比：{sales_ratio:.1f}%")
-            st.write(f"• 管理费用占比：{admin_ratio:.1f}%")
+                    st.write(f"• 销售费用占比：{sales_ratio:.1f}%")
+                    st.write(f"• 管理费用占比：{admin_ratio:.1f}%")
 
-            if sales_ratio > 60:
-                st.info("💡 销售费用占比较高，注重市场投入产出效果")
-            elif admin_ratio > 60:
-                st.warning("⚠️ 管理费用占比较高，建议优化运营效率")
-            else:
-                st.success("✅ 费用结构相对均衡")
+                    if sales_ratio > 60:
+                        st.info("💡 销售费用占比较高，注重市场投入产出效果")
+                    elif admin_ratio > 60:
+                        st.warning("⚠️ 管理费用占比较高，建议优化运营效率")
+                    else:
+                        st.success("✅ 费用结构相对均衡")
+                else:
+                    st.info("数据中缺少完整的费用分类信息")
+            except Exception as e:
+                st.warning(f"费用结构分析异常: {e}")
+        else:
+            st.info("数据中缺少费用大类信息，无法进行结构分析")
 
     with col2:
         st.markdown("#### 重点关注项目")

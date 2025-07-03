@@ -34,7 +34,16 @@ def display_detailed_data(analyzer: FinancialAnalyzer) -> None:
         col1, col2, col3 = st.columns(3)
         
         with col1:
-            category_options: List[str] = ['全部'] + list(analyzer.combined_df['费用大类'].unique())
+            # 安全获取费用大类选项
+            try:
+                if '费用大类' in analyzer.combined_df.columns:
+                    category_options: List[str] = ['全部'] + list(analyzer.combined_df['费用大类'].unique())
+                else:
+                    category_options: List[str] = ['全部']
+            except Exception as e:
+                category_options: List[str] = ['全部']
+                st.warning(f"费用大类数据获取异常: {e}")
+                
             selected_category: str = st.selectbox(
                 "选择费用大类",
                 category_options
@@ -64,7 +73,7 @@ def display_detailed_data(analyzer: FinancialAnalyzer) -> None:
         # 数据筛选
         filtered_df: pd.DataFrame = analyzer.combined_df.copy()
         
-        if selected_category != '全部':
+        if selected_category != '全部' and '费用大类' in filtered_df.columns:
             filtered_df = filtered_df[filtered_df['费用大类'] == selected_category]
             
         if selected_subject != '全部':

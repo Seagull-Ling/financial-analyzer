@@ -31,7 +31,7 @@ def create_subject_comparison_chart(analyzer: FinancialAnalyzer) -> go.Figure:
             filtered_df: pd.DataFrame = analyzer.get_filtered_data_for_analysis()
             subject_filtered: pd.DataFrame = filtered_df[filtered_df['二级科目标准'] == subject]
             
-            if len(subject_filtered) > 0:
+            if len(subject_filtered) > 0 and '费用大类' in subject_filtered.columns:
                 sales_data: pd.DataFrame = subject_filtered[subject_filtered['费用大类'] == '销售费用']
                 admin_data: pd.DataFrame = subject_filtered[subject_filtered['费用大类'] == '管理费用']
                 
@@ -236,32 +236,101 @@ def create_third_level_stacked_chart(analyzer: FinancialAnalyzer) -> go.Figure:
     
     return fig
 
-def create_subject_category_pie_chart(analyzer: FinancialAnalyzer) -> go.Figure:
-    """创建二级科目分类饼图"""
-    summary: pd.DataFrame = analyzer.get_subject_summary()
+def create_subject_category_pie_chart(analyzer: FinancialAnalyzer, selected_month: str = '全部月份') -> go.Figure:
+    """创建二级科目分类饼图（支持月度筛选）"""
+    # 根据月份筛选获取数据
+    if selected_month == '全部月份':
+        summary: pd.DataFrame = analyzer.get_subject_summary()
+        title_suffix = "（全年数据）"
+    else:
+        # 按指定月份筛选数据
+        if analyzer.combined_df is None or len(analyzer.combined_df) == 0:
+            return go.Figure()
+        
+        # 过滤指定月份的数据
+        filtered_df = analyzer.get_filtered_data_for_analysis()
+        monthly_df = filtered_df[filtered_df['月份中文'] == selected_month]
+        
+        if len(monthly_df) == 0:
+            return go.Figure().add_annotation(
+                text=f"{selected_month}暂无数据",
+                xref="paper", yref="paper",
+                x=0.5, y=0.5, xanchor='center', yanchor='middle',
+                showarrow=False
+            )
+        
+        # 按二级科目和费用大类汇总月度数据
+        if '费用大类' in monthly_df.columns:
+            summary = monthly_df.groupby(['二级科目标准', '费用大类']).agg({
+                '借方': ['sum', 'count', 'mean']
+            }).round(2)
+            summary.columns = ['总金额', '交易次数', '平均金额']
+            summary = summary.reset_index()
+            
+            # 计算占比
+            total_amount = summary['总金额'].sum()
+            summary['占比(%)'] = (summary['总金额'] / total_amount * 100).round(1)
+            summary['科目显示名称'] = summary['费用大类'] + '-' + summary['二级科目标准']
+        else:
+            return go.Figure().add_annotation(
+                text=f"数据中缺少费用大类信息",
+                xref="paper", yref="paper",
+                x=0.5, y=0.5, xanchor='center', yanchor='middle',
+                showarrow=False
+            )
+        
+        title_suffix = f"（{selected_month}）"
+    
     if len(summary) == 0:
         return go.Figure()
     
-    # 按费用大类分组
-    category_summary: pd.DataFrame = summary.groupby('费用大类')['总金额'].sum().reset_index()
+    # 安全检查费用大类字段是否存在
+    if '费用大类' not in summary.columns:
+        # 如果没有费用大类字段，创建一个简单的科目总金额饼图
+        fig: go.Figure = go.Figure(data=[go.Pie(
+            labels=['总费用'],
+            values=[summary['总金额'].sum()],
+            marker_colors=['#4ECDC4'],
+            textinfo='label+percent+value',
+            texttemplate='%{label}<br>¥%{value:,.0f}',
+            hovertemplate='<b>%{label}</b><br>金额: ¥%{value:,.0f}<extra></extra>'
+        )])
+        
+        fig.update_layout(
+            title=f'费用构成分析{title_suffix}（数据中缺少费用大类信息）',
+            height=400
+        )
+        return fig
     
-    colors: List[str] = ['#FF6B6B' if cat == '销售费用' else '#4ECDC4' for cat in category_summary['费用大类']]
-    
-    fig: go.Figure = go.Figure(data=[go.Pie(
-        labels=category_summary['费用大类'],
-        values=category_summary['总金额'],
-        marker_colors=colors,
-        textinfo='label+percent+value',
-        texttemplate='%{label}<br>¥%{value:,.0f}<br>(%{percent})',
-        hovertemplate='<b>%{label}</b><br>金额: ¥%{value:,.0f}<br>占比: %{percent}<extra></extra>'
-    )])
-    
-    fig.update_layout(
-        title='费用大类构成分析（销售费用 vs 管理费用）',
-        height=400
-    )
-    
-    return fig
+    try:
+        # 按费用大类分组
+        category_summary: pd.DataFrame = summary.groupby('费用大类')['总金额'].sum().reset_index()
+        
+        colors: List[str] = ['#FF6B6B' if cat == '销售费用' else '#4ECDC4' for cat in category_summary['费用大类']]
+        
+        fig: go.Figure = go.Figure(data=[go.Pie(
+            labels=category_summary['费用大类'],
+            values=category_summary['总金额'],
+            marker_colors=colors,
+            textinfo='label+percent+value',
+            texttemplate='%{label}<br>¥%{value:,.0f}<br>(%{percent})',
+            hovertemplate='<b>%{label}</b><br>金额: ¥%{value:,.0f}<br>占比: %{percent}<extra></extra>'
+        )])
+        
+        fig.update_layout(
+            title=f'费用大类构成分析{title_suffix}',
+            height=400
+        )
+        
+        return fig
+    except Exception as e:
+        # 发生错误时返回空图表
+        return go.Figure().add_annotation(
+            text=f"费用大类分析异常: {e}",
+            xref="paper", yref="paper",
+            x=0.5, y=0.5, xanchor='center', yanchor='middle',
+            showarrow=False
+        )
 
 def create_subject_trend_chart(analyzer: FinancialAnalyzer) -> go.Figure:
     """创建二级科目趋势图表（含下月预测）"""
@@ -422,18 +491,225 @@ def create_subject_trend_chart(analyzer: FinancialAnalyzer) -> go.Figure:
     
     return fig
 
-def create_detailed_subject_pie_chart(analyzer: FinancialAnalyzer) -> go.Figure:
-    """创建详细的二级科目饼图"""
-    summary: pd.DataFrame = analyzer.get_subject_summary()
+def create_total_amount_trend_chart(analyzer: FinancialAnalyzer) -> go.Figure:
+    """创建总金额月度趋势图（含预测）"""
+    if analyzer.combined_df is None or len(analyzer.combined_df) == 0:
+        return go.Figure()
+    
+    # 使用统一的过滤逻辑
+    filtered_df: pd.DataFrame = analyzer.get_filtered_data_for_analysis()
+    filtered_df = filtered_df[filtered_df['借方'] > 0]
+    
+    if len(filtered_df) == 0:
+        return go.Figure()
+    
+    # 按月汇总所有科目的总金额
+    monthly_total: pd.DataFrame = filtered_df.groupby('月份中文')['借方'].sum().reset_index()
+    
+    # 月份顺序映射
+    month_order: List[str] = ['1月', '2月', '3月', '4月', '5月', '6月', 
+                  '7月', '8月', '9月', '10月', '11月', '12月']
+    month_to_num = {month: i+1 for i, month in enumerate(month_order)}
+    
+    # 确保月份顺序正确
+    monthly_total['月份中文'] = pd.Categorical(monthly_total['月份中文'], 
+                                        categories=month_order, ordered=True)
+    monthly_total = monthly_total.sort_values('月份中文')
+    
+    fig: go.Figure = go.Figure()
+    
+    # 添加历史总金额线
+    fig.add_trace(go.Scatter(
+        x=monthly_total['月份中文'],
+        y=monthly_total['借方'],
+        mode='lines+markers',
+        name='总金额',
+        line=dict(color='#2E86AB', width=4),
+        marker=dict(size=10, color='#2E86AB'),
+        hovertemplate='<b>总金额趋势</b><br>月份: %{x}<br>金额: ¥%{y:,.0f}<extra></extra>'
+    ))
+    
+    # 预测下个月总金额
+    if len(monthly_total) >= 2:
+        # 获取数值型月份用于回归计算
+        monthly_total_with_num = monthly_total.copy()
+        monthly_total_with_num['月份数值'] = monthly_total_with_num['月份中文'].map(month_to_num)
+        
+        # 简单线性趋势预测
+        x_vals = monthly_total_with_num['月份数值'].tolist()
+        y_vals = monthly_total_with_num['借方'].tolist()
+        
+        # 计算线性回归系数
+        n = len(x_vals)
+        sum_x = sum(x_vals)
+        sum_y = sum(y_vals)
+        sum_xy = sum(x * y for x, y in zip(x_vals, y_vals))
+        sum_x2 = sum(x * x for x in x_vals)
+        
+        # 线性回归公式：y = ax + b
+        if n * sum_x2 - sum_x * sum_x != 0:
+            a = (n * sum_xy - sum_x * sum_y) / (n * sum_x2 - sum_x * sum_x)
+            b = (sum_y - a * sum_x) / n
+            
+            # 预测下一个月
+            last_month_num = max(x_vals)
+            predict_x = last_month_num + 1  # 用于回归计算的x值
+            
+            # 处理跨年情况（显示名称）
+            if predict_x > 12:
+                next_month_name = "次年1月"
+            else:
+                next_month_name = month_order[predict_x - 1]
+            
+            predicted_value = a * predict_x + b
+            # 确保预测值不为负数
+            predicted_value = max(predicted_value, 0)
+            
+            # 添加预测点
+            fig.add_trace(go.Scatter(
+                x=[next_month_name],
+                y=[predicted_value],
+                mode='markers',
+                name='预测总金额',
+                marker=dict(
+                    size=16,
+                    color='#F23A2E',
+                    symbol='star',
+                    line=dict(width=2, color='white')
+                ),
+                hovertemplate='<b>总金额预测</b><br>月份: %{x}<br>预测金额: ¥%{y:,.0f}<br><i>基于历史趋势预测</i><extra></extra>'
+            ))
+            
+            # 添加预测连接线
+            last_month_name = monthly_total['月份中文'].iloc[-1]
+            last_amount = monthly_total['借方'].iloc[-1]
+            
+            fig.add_trace(go.Scatter(
+                x=[last_month_name, next_month_name],
+                y=[last_amount, predicted_value],
+                mode='lines',
+                line=dict(
+                    color='#F23A2E',
+                    width=3,
+                    dash='dash'
+                ),
+                hovertemplate='预测连接线<extra></extra>',
+                showlegend=False
+            ))
+            
+            # 添加预测说明文本
+            fig.add_annotation(
+                x=next_month_name,
+                y=predicted_value,
+                text=f"预测: ¥{predicted_value:,.0f}",
+                showarrow=True,
+                arrowhead=2,
+                arrowcolor='#F23A2E',
+                arrowwidth=2,
+                bgcolor='rgba(242, 58, 46, 0.1)',
+                bordercolor='#F23A2E',
+                borderwidth=1
+            )
+    
+    # 添加统计信息
+    avg_amount = monthly_total['借方'].mean()
+    max_amount = monthly_total['借方'].max()
+    min_amount = monthly_total['借方'].min()
+    
+    # 计算变异系数
+    std_amount = monthly_total['借方'].std()
+    cv = std_amount / avg_amount if avg_amount > 0 else 0
+    
+    # 动态确定图表标题
+    if cv < 0.2:
+        trend_status = "📈 总金额趋势相对稳定"
+    elif cv < 0.4:
+        trend_status = "📊 总金额存在一定波动"
+    else:
+        trend_status = "⚠️ 总金额波动较大，需要关注"
+    
+    fig.update_layout(
+        title=f'{trend_status}<br><sub>月均: ¥{avg_amount:,.0f} | 最高: ¥{max_amount:,.0f} | 最低: ¥{min_amount:,.0f} | 变异系数: {cv:.3f}</sub>',
+        xaxis_title='月份',
+        yaxis_title='总金额（元）',
+        height=500,
+        hovermode='x unified',
+        legend=dict(
+            orientation="h",
+            yanchor="bottom",
+            y=1.02,
+            xanchor="right",
+            x=1
+        ),
+        # 添加背景色区分
+        plot_bgcolor='rgba(240, 248, 255, 0.3)'
+    )
+    
+    return fig
+
+def create_detailed_subject_pie_chart(analyzer: FinancialAnalyzer, selected_month: str = '全部月份') -> go.Figure:
+    """创建详细的二级科目饼图（支持月度筛选）"""
+    
+    # 根据月份筛选获取数据
+    if selected_month == '全部月份':
+        summary: pd.DataFrame = analyzer.get_subject_summary()
+        title_suffix = "（全年数据）"
+    else:
+        # 按指定月份筛选数据
+        if analyzer.combined_df is None or len(analyzer.combined_df) == 0:
+            return go.Figure()
+        
+        # 过滤指定月份的数据
+        filtered_df = analyzer.get_filtered_data_for_analysis()
+        monthly_df = filtered_df[filtered_df['月份中文'] == selected_month]
+        
+        if len(monthly_df) == 0:
+            return go.Figure().add_annotation(
+                text=f"{selected_month}暂无数据",
+                xref="paper", yref="paper",
+                x=0.5, y=0.5, xanchor='center', yanchor='middle',
+                showarrow=False
+            )
+        
+        # 按二级科目和费用大类汇总月度数据
+        if '费用大类' in monthly_df.columns:
+            summary = monthly_df.groupby(['二级科目标准', '费用大类']).agg({
+                '借方': ['sum', 'count', 'mean']
+            }).round(2)
+            summary.columns = ['总金额', '交易次数', '平均金额']
+            summary = summary.reset_index()
+            
+            # 计算占比
+            total_amount = summary['总金额'].sum()
+            summary['占比(%)'] = (summary['总金额'] / total_amount * 100).round(1)
+            summary['科目显示名称'] = summary['费用大类'] + '-' + summary['二级科目标准']
+            summary = summary.sort_values('总金额', ascending=False)
+        else:
+            # 如果没有费用大类，直接按二级科目汇总
+            summary = monthly_df.groupby('二级科目标准').agg({
+                '借方': ['sum', 'count', 'mean']
+            }).round(2)
+            summary.columns = ['总金额', '交易次数', '平均金额']
+            summary = summary.reset_index()
+            
+            # 计算占比
+            total_amount = summary['总金额'].sum()
+            summary['占比(%)'] = (summary['总金额'] / total_amount * 100).round(1)
+            summary['科目显示名称'] = summary['二级科目标准']
+            summary = summary.sort_values('总金额', ascending=False)
+        
+        title_suffix = f"（{selected_month}）"
+    
     if len(summary) == 0:
         return go.Figure()
     
-    # 取前10个科目，其余归为"其他"
-    top_10: pd.DataFrame = summary.head(10)
-    others_sum: float = summary.iloc[10:]['总金额'].sum() if len(summary) > 10 else 0
+    # 取前8个科目，其余归为"其他"（月度数据通常科目较少，显示8个即可）
+    display_count = 8 if selected_month != '全部月份' else 10
+    top_subjects: pd.DataFrame = summary.head(display_count)
+    others_sum: float = summary.iloc[display_count:]['总金额'].sum() if len(summary) > display_count else 0
     
-    labels: List[str] = top_10['科目显示名称'].tolist()
-    values: List[float] = top_10['总金额'].tolist()
+    labels: List[str] = top_subjects['科目显示名称'].tolist()
+    values: List[float] = top_subjects['总金额'].tolist()
     
     if others_sum > 0:
         labels.append('其他')
@@ -451,7 +727,7 @@ def create_detailed_subject_pie_chart(analyzer: FinancialAnalyzer) -> go.Figure:
     )])
     
     fig.update_layout(
-        title='二级科目详细构成分析（已排除一级科目总计）',
+        title=f'二级科目详细构成分析{title_suffix}',
         height=500,
         margin=dict(l=50, r=50, t=80, b=50),  # 增加边距为标签留出空间
         font=dict(size=12)  # 设置整体字体大小

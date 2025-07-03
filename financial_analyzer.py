@@ -167,28 +167,50 @@ class FinancialAnalyzer:
         sales_copy: pd.DataFrame = self.sales_expense_df.copy() if self.sales_expense_df is not None else pd.DataFrame()
         admin_copy: pd.DataFrame = self.admin_expense_df.copy() if self.admin_expense_df is not None else pd.DataFrame()
         
-        if len(sales_copy) > 0:
+        # 确保即使是空DataFrame也有费用大类字段
+        if not sales_copy.empty:
             sales_copy['费用大类'] = '销售费用'
-        if len(admin_copy) > 0:
+        else:
+            sales_copy = pd.DataFrame(columns=['费用大类'])
+            
+        if not admin_copy.empty:
             admin_copy['费用大类'] = '管理费用'
+        else:
+            admin_copy = pd.DataFrame(columns=['费用大类'])
         
         # 合并数据
         all_data: List[pd.DataFrame] = []
-        if len(sales_copy) > 0:
+        if not sales_copy.empty:
             all_data.append(sales_copy)
-        if len(admin_copy) > 0:
+        if not admin_copy.empty:
             all_data.append(admin_copy)
             
         if all_data:
             self.combined_df = pd.concat(all_data, ignore_index=True)
             
+            # 确保费用大类字段存在
+            if '费用大类' not in self.combined_df.columns:
+                self.combined_df['费用大类'] = '未分类'
+            
             # 按二级科目汇总分析
-            self.subject_analysis = self.combined_df.groupby(['二级科目标准', '费用大类'])['借方'].agg([
-                'sum', 'count', 'mean', 'std'
-            ]).round(2)
+            try:
+                self.subject_analysis = self.combined_df.groupby(['二级科目标准', '费用大类'])['借方'].agg([
+                    'sum', 'count', 'mean', 'std'
+                ]).round(2)
+            except Exception as e:
+                st.warning(f"科目分析数据准备异常：{e}")
+                self.subject_analysis = None
             
             # 计算总金额用于占比分析
             self.total_expense = self.combined_df['借方'].sum()
+        else:
+            # 如果没有数据，创建空的combined_df但包含必要的列
+            self.combined_df = pd.DataFrame(columns=[
+                '日期', '科目名称', '二级科目标准', '三级科目', '借方', '费用大类', 
+                '月份中文', '年月', '月份', '年份'
+            ])
+            self.subject_analysis = None
+            self.total_expense = 0.0
     
     def get_subject_summary(self) -> pd.DataFrame:
         """获取二级科目汇总数据（按科目和费用大类分别聚合）"""
