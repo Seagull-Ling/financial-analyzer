@@ -1,0 +1,460 @@
+from typing import List, Optional
+import plotly.express as px
+import plotly.graph_objects as go
+import pandas as pd
+from financial_analyzer import FinancialAnalyzer
+
+def create_subject_comparison_chart(analyzer: FinancialAnalyzer) -> go.Figure:
+    """创建二级科目对比图表（层叠柱状图）"""
+    summary: pd.DataFrame = analyzer.get_subject_summary()
+    if len(summary) == 0:
+        return go.Figure()
+    
+    # 获取前12个主要科目
+    top_subjects: pd.DataFrame = summary.head(12)
+    
+    # 为每个二级科目准备销售费用和管理费用的数据
+    subjects: List[str] = top_subjects['二级科目标准'].tolist()
+    sales_amounts: List[float] = []
+    admin_amounts: List[float] = []
+    
+    for subject in subjects:
+        # 获取该科目在销售费用和管理费用中的金额
+        subject_data: pd.DataFrame = top_subjects[top_subjects['二级科目标准'] == subject]
+        
+        sales_amount: float = 0.0
+        admin_amount: float = 0.0
+        
+        # 从原始数据中分别统计销售费用和管理费用
+        if analyzer.combined_df is not None:
+            # 使用统一的过滤逻辑
+            filtered_df: pd.DataFrame = analyzer.get_filtered_data_for_analysis()
+            subject_filtered: pd.DataFrame = filtered_df[filtered_df['二级科目标准'] == subject]
+            
+            if len(subject_filtered) > 0:
+                sales_data: pd.DataFrame = subject_filtered[subject_filtered['费用大类'] == '销售费用']
+                admin_data: pd.DataFrame = subject_filtered[subject_filtered['费用大类'] == '管理费用']
+                
+                sales_amount = sales_data['借方'].sum() if len(sales_data) > 0 else 0.0
+                admin_amount = admin_data['借方'].sum() if len(admin_data) > 0 else 0.0
+        
+        sales_amounts.append(sales_amount)
+        admin_amounts.append(admin_amount)
+    
+    # 计算每个科目的总金额和占比
+    total_amounts: List[float] = [s + a for s, a in zip(sales_amounts, admin_amounts)]
+    sales_ratios: List[float] = [s / t * 100 if t > 0 else 0 for s, t in zip(sales_amounts, total_amounts)]
+    admin_ratios: List[float] = [a / t * 100 if t > 0 else 0 for a, t in zip(admin_amounts, total_amounts)]
+    
+    # 准备每个科目的底部（占比大的）和顶部（占比小的）数据
+    bottom_amounts: List[float] = []  # 占比大的，放在底部
+    top_amounts: List[float] = []     # 占比小的，放在顶部
+    bottom_text: List[str] = []       # 底部文本
+    top_text: List[str] = []          # 顶部文本
+    bottom_ratios: List[float] = []   # 底部占比
+    top_ratios: List[float] = []      # 顶部占比
+    bottom_types: List[str] = []      # 底部类型名称
+    top_types: List[str] = []         # 顶部类型名称
+    bottom_colors: List[str] = []     # 底部颜色
+    top_colors: List[str] = []        # 顶部颜色
+    
+    for i, (sales_amt, admin_amt, sales_ratio, admin_ratio) in enumerate(zip(sales_amounts, admin_amounts, sales_ratios, admin_ratios)):
+        if sales_ratio <= admin_ratio:
+            # 销售费用占比较小，放在上方
+            bottom_amounts.append(admin_amt)
+            top_amounts.append(sales_amt)
+            bottom_ratios.append(admin_ratio)
+            top_ratios.append(sales_ratio)
+            bottom_types.append('管理费用')
+            top_types.append('销售费用')
+            bottom_colors.append('#E74C3C')  # 红色
+            top_colors.append('#4A90E2')     # 蓝色
+        else:
+            # 管理费用占比较小，放在上方
+            bottom_amounts.append(sales_amt)
+            top_amounts.append(admin_amt)
+            bottom_ratios.append(sales_ratio)
+            top_ratios.append(admin_ratio)
+            bottom_types.append('销售费用')
+            top_types.append('管理费用')
+            bottom_colors.append('#4A90E2')  # 蓝色
+            top_colors.append('#E74C3C')     # 红色
+    
+    # 生成显示文本
+    for i, (amount, ratio) in enumerate(zip(bottom_amounts, bottom_ratios)):
+        if amount > 0:
+            if ratio >= 5:
+                bottom_text.append(f'¥{amount:,.0f}<br>({ratio:.1f}%)')
+            else:
+                bottom_text.append(f'{ratio:.1f}%')
+        else:
+            bottom_text.append('')
+    
+    for i, (amount, ratio) in enumerate(zip(top_amounts, top_ratios)):
+        if amount > 0:
+            if ratio >= 5:
+                top_text.append(f'¥{amount:,.0f}<br>({ratio:.1f}%)')
+            else:
+                top_text.append(f'{ratio:.1f}%')
+        else:
+            top_text.append('')
+    
+    # 创建层叠柱状图
+    fig: go.Figure = go.Figure()
+    
+    # 添加底部柱状图（占比大的）
+    fig.add_trace(go.Bar(
+        name='占比较大部分',
+        x=subjects,
+        y=bottom_amounts,
+        marker_color=bottom_colors,
+        text=bottom_text,
+        textposition='inside',
+        textfont=dict(color='white', size=10),
+        hovertemplate='<b>%{x}</b><br>%{customdata[1]}: ¥%{y:,.0f}<br>占比: %{customdata[0]:.1f}%<extra></extra>',
+        customdata=list(zip(bottom_ratios, bottom_types)),
+        showlegend=False
+    ))
+    
+    # 添加顶部柱状图（占比小的）
+    fig.add_trace(go.Bar(
+        name='占比较小部分',
+        x=subjects,
+        y=top_amounts,
+        marker_color=top_colors,
+        text=top_text,
+        textposition='inside',
+        textfont=dict(color='white', size=10),
+        hovertemplate='<b>%{x}</b><br>%{customdata[1]}: ¥%{y:,.0f}<br>占比: %{customdata[0]:.1f}%<extra></extra>',
+        customdata=list(zip(top_ratios, top_types)),
+        showlegend=False
+    ))
+    
+    # 添加固定的图例
+    fig.add_trace(go.Bar(
+        name='销售费用',
+        x=[None],
+        y=[None],
+        marker_color='#4A90E2',
+        showlegend=True
+    ))
+    
+    fig.add_trace(go.Bar(
+        name='管理费用',
+        x=[None],
+        y=[None],
+        marker_color='#E74C3C',
+        showlegend=True
+    ))
+    
+    # 设置层叠模式和布局
+    fig.update_layout(
+        title='主要二级科目费用对比分析（智能层叠 - 占比小的在上方）',
+        xaxis_title='二级科目',
+        yaxis_title='费用金额（元）',
+        barmode='stack',  # 设置为层叠模式
+        height=500,
+        xaxis_tickangle=-45,
+        legend=dict(
+            orientation="h",
+            yanchor="bottom",
+            y=1.02,
+            xanchor="right",
+            x=1
+        ),
+        showlegend=True,
+        font=dict(size=12)
+    )
+    
+    return fig
+
+def create_third_level_stacked_chart(analyzer: FinancialAnalyzer) -> go.Figure:
+    """创建三级科目层叠柱状图（使用聚合数据）"""
+    third_level_aggregated: pd.DataFrame = analyzer.get_third_level_aggregated_summary()
+    if len(third_level_aggregated) == 0:
+        return go.Figure()
+    
+    # 获取主要的二级科目（按总金额排序前6个，避免图表过于复杂）
+    subject_totals: pd.Series = third_level_aggregated.groupby('二级科目标准')['总金额'].sum().sort_values(ascending=False)
+    top_subjects: List[str] = subject_totals.head(6).index.tolist()
+    
+    # 筛选数据
+    filtered_data: pd.DataFrame = third_level_aggregated[third_level_aggregated['二级科目标准'].isin(top_subjects)]
+    
+    fig: go.Figure = go.Figure()
+    
+    # 为每个三级科目创建层叠图
+    colors: List[str] = px.colors.qualitative.Set3
+    
+    # 获取所有三级科目用于图例
+    all_third_levels: List[str] = filtered_data['三级科目'].unique().tolist()
+    
+    for i, third_level in enumerate(all_third_levels):
+        third_data: pd.DataFrame = filtered_data[filtered_data['三级科目'] == third_level]
+        
+        # 创建完整的x轴数据，确保所有二级科目都有数据点
+        x_data: List[str] = []
+        y_data: List[float] = []
+        hover_text: List[str] = []
+        
+        for subject in top_subjects:
+            subject_data: pd.DataFrame = third_data[third_data['二级科目标准'] == subject]
+            x_data.append(subject)
+            if len(subject_data) > 0:
+                amount = subject_data['总金额'].iloc[0]
+                ratio = subject_data['占比(%)'].iloc[0]
+                y_data.append(amount)
+                hover_text.append(f'{third_level}<br>二级科目: {subject}<br>金额: ¥{amount:,.0f}<br>占比: {ratio:.1f}%')
+            else:
+                y_data.append(0)
+                hover_text.append(f'{third_level}<br>二级科目: {subject}<br>金额: ¥0<br>占比: 0%')
+        
+        fig.add_trace(go.Bar(
+            name=third_level,
+            x=x_data,
+            y=y_data,
+            marker_color=colors[i % len(colors)],
+            hovertemplate='%{customdata}<extra></extra>',
+            customdata=hover_text
+        ))
+    
+    fig.update_layout(
+        title='主要二级科目下三级科目构成分析（层叠柱状图）',
+        xaxis_title='二级科目',
+        yaxis_title='费用金额（元）',
+        barmode='stack',
+        height=500,
+        xaxis_tickangle=-45,
+        legend=dict(
+            orientation="v",
+            yanchor="top",
+            y=1,
+            xanchor="left",
+            x=1.02
+        )
+    )
+    
+    return fig
+
+def create_subject_category_pie_chart(analyzer: FinancialAnalyzer) -> go.Figure:
+    """创建二级科目分类饼图"""
+    summary: pd.DataFrame = analyzer.get_subject_summary()
+    if len(summary) == 0:
+        return go.Figure()
+    
+    # 按费用大类分组
+    category_summary: pd.DataFrame = summary.groupby('费用大类')['总金额'].sum().reset_index()
+    
+    colors: List[str] = ['#FF6B6B' if cat == '销售费用' else '#4ECDC4' for cat in category_summary['费用大类']]
+    
+    fig: go.Figure = go.Figure(data=[go.Pie(
+        labels=category_summary['费用大类'],
+        values=category_summary['总金额'],
+        marker_colors=colors,
+        textinfo='label+percent+value',
+        texttemplate='%{label}<br>¥%{value:,.0f}<br>(%{percent})',
+        hovertemplate='<b>%{label}</b><br>金额: ¥%{value:,.0f}<br>占比: %{percent}<extra></extra>'
+    )])
+    
+    fig.update_layout(
+        title='费用大类构成分析（销售费用 vs 管理费用）',
+        height=400
+    )
+    
+    return fig
+
+def create_subject_trend_chart(analyzer: FinancialAnalyzer) -> go.Figure:
+    """创建二级科目趋势图表（含下月预测）"""
+    if analyzer.combined_df is None or len(analyzer.combined_df) == 0:
+        return go.Figure()
+    
+    # 使用统一的过滤逻辑，并确保借方金额有效
+    filtered_df: pd.DataFrame = analyzer.get_filtered_data_for_analysis()
+    filtered_df = filtered_df[filtered_df['借方'] > 0]
+    
+    if len(filtered_df) == 0:
+        return go.Figure()
+    
+    # 获取主要科目（按总金额排序前8名，并过滤掉名称异常的科目）
+    subject_totals: pd.Series = filtered_df.groupby('二级科目标准')['借方'].sum().sort_values(ascending=False)
+    
+    # 进一步过滤科目名称，确保都是有效的科目
+    valid_subjects: List[str] = []
+    for subject in subject_totals.index:
+        if (subject and 
+            isinstance(subject, str) and 
+            len(subject.strip()) > 0 and 
+            not subject.strip().lower() in ['nan', 'null', 'none', '合计', '小计', '总计']):
+            valid_subjects.append(subject)
+        if len(valid_subjects) >= 8:  # 最多取8个科目
+            break
+    
+    if len(valid_subjects) == 0:
+        return go.Figure()
+    
+    fig: go.Figure = go.Figure()
+    
+    colors: List[str] = px.colors.qualitative.Set3
+    insufficient_data_subjects: List[str] = []  # 记录数据不足的科目
+    
+    # 月份顺序映射
+    month_order: List[str] = ['1月', '2月', '3月', '4月', '5月', '6月', 
+                  '7月', '8月', '9月', '10月', '11月', '12月']
+    month_to_num = {month: i+1 for i, month in enumerate(month_order)}
+    
+    for i, subject in enumerate(valid_subjects):
+        subject_data: pd.DataFrame = filtered_df[filtered_df['二级科目标准'] == subject]
+        if len(subject_data) > 0:
+            monthly_data: pd.DataFrame = subject_data.groupby('月份中文')['借方'].sum().reset_index()
+            
+            # 确保月份顺序正确
+            monthly_data['月份中文'] = pd.Categorical(monthly_data['月份中文'], 
+                                                categories=month_order, ordered=True)
+            monthly_data = monthly_data.sort_values('月份中文')
+            
+            # 确保科目名称不为空
+            display_name: str = subject if subject and len(subject.strip()) > 0 else f"科目{i+1}"
+            
+            # 添加历史数据线
+            fig.add_trace(go.Scatter(
+                x=monthly_data['月份中文'],
+                y=monthly_data['借方'],
+                mode='lines+markers',
+                name=display_name,
+                line=dict(color=colors[i % len(colors)], width=3),
+                marker=dict(size=8),
+                hovertemplate=f'<b>{display_name}</b><br>月份: %{{x}}<br>金额: ¥%{{y:,.0f}}<extra></extra>'
+            ))
+            
+            # 预测下个月
+            if len(monthly_data) >= 2:
+                # 获取数值型月份用于回归计算
+                monthly_data_with_num = monthly_data.copy()
+                monthly_data_with_num['月份数值'] = monthly_data_with_num['月份中文'].map(month_to_num)
+                
+                # 简单线性趋势预测
+                x_vals = monthly_data_with_num['月份数值'].tolist()
+                y_vals = monthly_data_with_num['借方'].tolist()
+                
+                # 计算线性回归系数
+                n = len(x_vals)
+                sum_x = sum(x_vals)
+                sum_y = sum(y_vals)
+                sum_xy = sum(x * y for x, y in zip(x_vals, y_vals))
+                sum_x2 = sum(x * x for x in x_vals)
+                
+                # 线性回归公式：y = ax + b
+                if n * sum_x2 - sum_x * sum_x != 0:
+                    a = (n * sum_xy - sum_x * sum_y) / (n * sum_x2 - sum_x * sum_x)
+                    b = (sum_y - a * sum_x) / n
+                    
+                    # 预测下一个月
+                    last_month_num = max(x_vals)
+                    predict_x = last_month_num + 1  # 用于回归计算的x值
+                    
+                    # 处理跨年情况（显示名称）
+                    if predict_x > 12:
+                        next_month_name = "次年1月"
+                    else:
+                        next_month_name = month_order[predict_x - 1]
+                    
+                    predicted_value = a * predict_x + b
+                    # 确保预测值不为负数
+                    predicted_value = max(predicted_value, 0)
+                    
+                    # 添加预测点
+                    fig.add_trace(go.Scatter(
+                        x=[next_month_name],
+                        y=[predicted_value],
+                        mode='markers',
+                        name=f'{display_name}(预测)',
+                        marker=dict(
+                            size=12,
+                            color=colors[i % len(colors)],
+                            symbol='diamond',
+                            line=dict(width=2, color='white')
+                        ),
+                        hovertemplate=f'<b>{display_name} (预测)</b><br>月份: %{{x}}<br>预测金额: ¥%{{y:,.0f}}<br><i>基于线性趋势预测</i><extra></extra>',
+                        showlegend=False
+                    ))
+                    
+                    # 添加预测连接线
+                    last_month_name = monthly_data['月份中文'].iloc[-1]
+                    last_amount = monthly_data['借方'].iloc[-1]
+                    
+                    fig.add_trace(go.Scatter(
+                        x=[last_month_name, next_month_name],
+                        y=[last_amount, predicted_value],
+                        mode='lines',
+                        line=dict(
+                            color=colors[i % len(colors)],
+                            width=2,
+                            dash='dash'
+                        ),
+                        hovertemplate='预测连接线<extra></extra>',
+                        showlegend=False
+                    ))
+            else:
+                # 数据不足，记录科目名称
+                insufficient_data_subjects.append(display_name)
+    
+    # 设置图表标题
+    title = '主要二级科目月度趋势分析'
+    if insufficient_data_subjects:
+        title += f'<br><sub>⚠️ 数据不足无法预测: {", ".join(insufficient_data_subjects)}</sub>'
+    else:
+        title += '<br><sub>💎 钻石符号为下月预测值（基于线性趋势）</sub>'
+    
+    fig.update_layout(
+        title=title,
+        xaxis_title='月份',
+        yaxis_title='费用金额（元）',
+        height=500,
+        hovermode='x unified',
+        legend=dict(
+            orientation="v",
+            yanchor="top",
+            y=1,
+            xanchor="left",
+            x=1.02
+        )
+    )
+    
+    return fig
+
+def create_detailed_subject_pie_chart(analyzer: FinancialAnalyzer) -> go.Figure:
+    """创建详细的二级科目饼图"""
+    summary: pd.DataFrame = analyzer.get_subject_summary()
+    if len(summary) == 0:
+        return go.Figure()
+    
+    # 取前10个科目，其余归为"其他"
+    top_10: pd.DataFrame = summary.head(10)
+    others_sum: float = summary.iloc[10:]['总金额'].sum() if len(summary) > 10 else 0
+    
+    labels: List[str] = top_10['科目显示名称'].tolist()
+    values: List[float] = top_10['总金额'].tolist()
+    
+    if others_sum > 0:
+        labels.append('其他')
+        values.append(others_sum)
+    
+    fig: go.Figure = go.Figure(data=[go.Pie(
+        labels=labels,
+        values=values,
+        textinfo='label+percent',
+        textposition='outside',  # 改为outside确保标签显示在饼图外部
+        textfont=dict(size=11),  # 设置合适的字体大小
+        marker_colors=px.colors.qualitative.Set3,
+        hovertemplate='<b>%{label}</b><br>金额: ¥%{value:,.0f}<br>占比: %{percent}<extra></extra>',
+        pull=[0.05 if i < 3 else 0 for i in range(len(labels))]  # 突出显示前3个科目
+    )])
+    
+    fig.update_layout(
+        title='二级科目详细构成分析（已排除一级科目总计）',
+        height=500,
+        margin=dict(l=50, r=50, t=80, b=50),  # 增加边距为标签留出空间
+        font=dict(size=12)  # 设置整体字体大小
+    )
+    
+    return fig 

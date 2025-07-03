@@ -1,0 +1,36 @@
+[server]
+# 设置最大上传文件大小为50MB
+maxUploadSize = 50
+
+# 启用XSS保护（更安全）
+enableXsrfProtection = true
+
+# CORS将自动启用以支持XSRF保护
+
+[client]
+# 在生产环境中隐藏错误详情以提高安全性
+showErrorDetails = "none"
+
+# 隐藏开发者工具栏
+toolbarMode = "minimal"
+
+[runner]
+# 启用快速重新运行以提高响应速度
+fastReruns = true
+
+# 启用魔法命令
+magicEnabled = true
+
+[theme]
+# 中文友好的字体配置
+font = "Arial, 'Microsoft YaHei', 'SimHei', sans-serif"
+
+# 专业的财务主题配色
+primaryColor = "#1f77b4"
+backgroundColor = "#ffffff"
+secondaryBackgroundColor = "#f0f2f6"
+textColor = "#262730"
+
+[global]
+# 禁用小部件状态重复警告
+disableWidgetStateDuplicationWarning = true 
