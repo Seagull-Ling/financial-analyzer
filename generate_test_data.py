@@ -4,6 +4,8 @@ import numpy as np
 from datetime import datetime, timedelta
 import random
 import os
+from openpyxl import Workbook
+from openpyxl.utils.dataframe import dataframe_to_rows
 
 DEPARTMENTS = [
     "市场部", "销售部", "行政部", "财务部", "人力资源部",
@@ -239,39 +241,65 @@ def generate_test_data(total_records: int = 1000) -> Tuple[pd.DataFrame, pd.Data
     
     return sales_df, admin_df
 
-def save_to_excel(sales_df: pd.DataFrame, admin_df: pd.DataFrame, output_path: str) -> None:
-    """保存数据到Excel文件，包含两行表头"""
-    with pd.ExcelWriter(output_path, engine='openpyxl') as writer:
-        
-        sales_headers = pd.DataFrame([
-            ["科目编码", 5601, "科目名称", "销售费用", "", "", "", "", ""],
-            ["日期", "凭证字", "凭证号", "摘要", "科目名称", "借方", "贷方", "余额", "部门"],
+def save_to_excel_v2(sales_df: pd.DataFrame, admin_df: pd.DataFrame, output_path: str) -> None:
+    """
+    使用openpyxl直接创建Excel文件，确保格式符合代码要求
+    
+    关键格式要求（基于代码分析）：
+    - 代码使用 skiprows=2 跳过前2行
+    - 跳过之后，第3行（Excel行号3）会被当作列名
+    - 第4行及以后是实际数据
+    
+    所以Excel结构应该是：
+    - 行1（Excel行号1）：科目编码信息 （跳过）
+    - 行2（Excel行号2）：空行或其他信息 （跳过）
+    - 行3（Excel行号3）：列名（日期、凭证字、凭证号、摘要、科目名称、借方、贷方、余额、部门）
+    - 行4+（Excel行号4+）：实际数据
+    """
+    wb = Workbook()
+    
+    sales_ws = wb.active
+    sales_ws.title = '5601 销售费用'
+    
+    col_names = ['日期', '凭证字', '凭证号', '摘要', '科目名称', '借方', '贷方', '余额', '部门']
+    
+    sales_ws.append(['科目编码', 5601, '科目名称', '销售费用', '', '', '', '', ''])
+    sales_ws.append(['', '', '', '', '', '', '', '', ''])
+    sales_ws.append(col_names)
+    
+    for _, row in sales_df.iterrows():
+        sales_ws.append([
+            row['日期'],
+            row['凭证字'],
+            row['凭证号'],
+            row['摘要'],
+            row['科目名称'],
+            row['借方'],
+            row['贷方'],
+            row['余额'],
+            row['部门']
         ])
-        sales_headers.to_excel(writer, sheet_name='5601 销售费用', index=False, header=False)
-        
-        if not sales_df.empty:
-            sales_df.to_excel(
-                writer, 
-                sheet_name='5601 销售费用', 
-                index=False, 
-                header=False, 
-                startrow=2
-            )
-        
-        admin_headers = pd.DataFrame([
-            ["科目编码", 5602, "科目名称", "管理费用", "", "", "", "", ""],
-            ["日期", "凭证字", "凭证号", "摘要", "科目名称", "借方", "贷方", "余额", "部门"],
+    
+    admin_ws = wb.create_sheet('5602 管理费用')
+    
+    admin_ws.append(['科目编码', 5602, '科目名称', '管理费用', '', '', '', '', ''])
+    admin_ws.append(['', '', '', '', '', '', '', '', ''])
+    admin_ws.append(col_names)
+    
+    for _, row in admin_df.iterrows():
+        admin_ws.append([
+            row['日期'],
+            row['凭证字'],
+            row['凭证号'],
+            row['摘要'],
+            row['科目名称'],
+            row['借方'],
+            row['贷方'],
+            row['余额'],
+            row['部门']
         ])
-        admin_headers.to_excel(writer, sheet_name='5602 管理费用', index=False, header=False)
-        
-        if not admin_df.empty:
-            admin_df.to_excel(
-                writer, 
-                sheet_name='5602 管理费用', 
-                index=False, 
-                header=False, 
-                startrow=2
-            )
+    
+    wb.save(output_path)
     
     print("Test data generated successfully:", output_path)
     print("   - Sales expense records:", len(sales_df))
@@ -294,4 +322,4 @@ if __name__ == "__main__":
     random.seed(42)
     
     sales_data, admin_data = generate_test_data(1000)
-    save_to_excel(sales_data, admin_data, output_file)
+    save_to_excel_v2(sales_data, admin_data, output_file)
