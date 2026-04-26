@@ -260,13 +260,19 @@ def display_third_level_analysis(analyzer: FinancialAnalyzer) -> None:
                         structure_df: pd.DataFrame = pd.DataFrame(structure_data)
                         st.dataframe(structure_df, use_container_width=True, hide_index=True)
                         
-                        # 显示完整洞察（如果被截断）
-                        st.markdown("##### 📝 详细洞察")
-                        for third_level, third_data in third_levels.items():
-                            insight: str = third_data.get('insight', '')
-                            if insight and len(insight) > 50:
-                                with st.expander(f"💡 {third_level} - 详细分析"):
-                                    st.write(insight)
+                        # 显示完整洞察（如果被截断）- 不使用嵌套expander
+                        long_insights_exist = any(
+                            len(third_data.get('insight', '')) > 50 
+                            for third_data in third_levels.values()
+                        )
+                        
+                        if long_insights_exist:
+                            st.markdown("##### 📝 详细洞察")
+                            for third_level, third_data in third_levels.items():
+                                insight: str = third_data.get('insight', '')
+                                if insight and len(insight) > 50:
+                                    st.markdown(f"**{third_level}:**")
+                                    st.info(insight)
                 
                 # 专业建议
                 if analysis['recommendations']:

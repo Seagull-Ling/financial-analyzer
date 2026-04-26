@@ -124,12 +124,7 @@ def display_department_analysis(analyzer: FinancialAnalyzer) -> None:
         with col1:
             st.markdown(f"#### 📊 {selected_dept} 费用构成")
             
-            dept_pivot = dept_data.pivot(
-                index='费用大类',
-                values='总金额',
-                columns=None
-            ).reset_index()
-            
+            dept_pivot = dept_data[['费用大类', '总金额']].copy()
             dept_pivot_display = dept_pivot.copy()
             dept_pivot_display['总金额'] = dept_pivot_display['总金额'].apply(lambda x: f'¥{x:,.0f}')
             
