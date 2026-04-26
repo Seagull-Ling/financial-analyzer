@@ -13,6 +13,10 @@ from modules.third_level_analysis import display_third_level_analysis
 from modules.trend_analysis import display_trend_analysis
 from modules.composition_analysis import display_composition_analysis
 from modules.detailed_data import display_detailed_data
+from modules.expense_comparison_dashboard import display_expense_comparison_dashboard
+from modules.department_analysis import display_department_analysis
+from modules.trend_prediction import display_trend_prediction
+from modules.anomaly_detection import display_anomaly_detection
 
 warnings.filterwarnings('ignore')
 
@@ -117,8 +121,7 @@ def display_file_upload() -> Optional[str]:
             uploaded_file = st.file_uploader(
                 "请选择财务明细账Excel文件",
                 type=['xlsx', 'xls'],
-                help="拖拽文件到此处或点击浏览，支持Excel格式文件",
-                label_visibility="visible"
+                help="拖拽文件到此处或点击浏览，支持Excel格式文件"
             )
             
             if uploaded_file is not None:
@@ -206,13 +209,32 @@ def main() -> None:
         # 侧边栏选项
         analysis_type: str = st.sidebar.selectbox(
             "选择分析类型",
-            ["专业分析", "费用占比", "三级科目分析", "趋势分析", "构成分析", "详细数据"]
+            [
+                "专业分析", 
+                "费用对比分析仪表盘", 
+                "部门费用排行分析", 
+                "费用趋势预测", 
+                "异常费用检测",
+                "费用占比", 
+                "三级科目分析", 
+                "趋势分析", 
+                "构成分析", 
+                "详细数据"
+            ]
         )
         
         # 根据选择显示不同的页面
         try:
             if analysis_type == "专业分析":
                 display_professional_analysis(analyzer)
+            elif analysis_type == "费用对比分析仪表盘":
+                display_expense_comparison_dashboard(analyzer)
+            elif analysis_type == "部门费用排行分析":
+                display_department_analysis(analyzer)
+            elif analysis_type == "费用趋势预测":
+                display_trend_prediction(analyzer)
+            elif analysis_type == "异常费用检测":
+                display_anomaly_detection(analyzer)
             elif analysis_type == "费用占比":
                 display_subject_comparison(analyzer)
             elif analysis_type == "三级科目分析":
