@@ -124,6 +124,12 @@ class FinancialAnalyzer:
                 df['年份'] = df['日期'].dt.year
                 df['月份中文'] = df['月份'].map(MONTH_MAPPING)
                 
+                # 处理部门字段（如果不存在则填充默认值）
+                if '部门' not in df.columns:
+                    df['部门'] = '未分配'
+                else:
+                    df['部门'] = df['部门'].fillna('未分配').astype(str)
+                
                 # 解析科目名称层级
                 self._parse_subject_hierarchy(df)
     
@@ -399,3 +405,112 @@ class FinancialAnalyzer:
             'unique_subjects': len(filtered_df['二级科目标准'].unique()) if len(filtered_df) > 0 else 0,
             'avg_transaction': filtered_df['借方'].mean() if len(filtered_df) > 0 else 0
         } 
+
+    def get_department_summary(self) -> pd.DataFrame:
+        """获取部门汇总数据"""
+        filtered_df = self.get_filtered_data_for_analysis()
+        
+        if len(filtered_df) == 0 or '部门' not in filtered_df.columns:
+            return pd.DataFrame()
+        
+        summary: pd.DataFrame = filtered_df.groupby(['部门', '费用大类']).agg({
+            '借方': ['sum', 'count', 'mean']
+        }).round(2)
+        
+        summary.columns = ['总金额', '交易次数', '平均金额']
+        summary = summary.reset_index()
+        
+        filtered_total: float = filtered_df['借方'].sum()
+        summary['占比(%)'] = (summary['总金额'] / filtered_total * 100).round(1)
+        
+        return summary.sort_values('总金额', ascending=False)
+
+    def get_department_subject_heatmap_data(self) -> pd.DataFrame:
+        """获取部门-科目热力图数据"""
+        filtered_df = self.get_filtered_data_for_analysis()
+        
+        if len(filtered_df) == 0 or '部门' not in filtered_df.columns:
+            return pd.DataFrame()
+        
+        pivot_data: pd.DataFrame = filtered_df.pivot_table(
+            index='部门',
+            columns='二级科目标准',
+            values='借方',
+            aggfunc='sum',
+            fill_value=0
+        ).round(2)
+        
+        return pivot_data
+
+    def get_monthly_category_data(self) -> pd.DataFrame:
+        """获取月度费用分类数据（销售费用 vs 管理费用）"""
+        filtered_df = self.get_filtered_data_for_analysis()
+        
+        if len(filtered_df) == 0:
+            return pd.DataFrame()
+        
+        monthly_data: pd.DataFrame = filtered_df.groupby(['月份中文', '费用大类'])['借方'].sum().reset_index()
+        
+        month_order: List[str] = ['1月', '2月', '3月', '4月', '5月', '6月', 
+                      '7月', '8月', '9月', '10月', '11月', '12月']
+        
+        monthly_data['月份中文'] = pd.Categorical(
+            monthly_data['月份中文'], 
+            categories=month_order, 
+            ordered=True
+        )
+        
+        return monthly_data.sort_values('月份中文')
+
+    def get_category_totals(self) -> Dict[str, float]:
+        """获取销售费用和管理费用的总金额"""
+        filtered_df = self.get_filtered_data_for_analysis()
+        
+        if len(filtered_df) == 0:
+            return {'销售费用': 0.0, '管理费用': 0.0}
+        
+        totals: Dict[str, float] = {}
+        if '费用大类' in filtered_df.columns:
+            category_totals = filtered_df.groupby('费用大类')['借方'].sum()
+            totals['销售费用'] = float(category_totals.get('销售费用', 0.0))
+            totals['管理费用'] = float(category_totals.get('管理费用', 0.0))
+        else:
+            totals['销售费用'] = 0.0
+            totals['管理费用'] = float(filtered_df['借方'].sum())
+        
+        return totals
+
+    def get_monthly_trend_for_prediction(self) -> pd.DataFrame:
+        """获取用于趋势预测的月度数据"""
+        filtered_df = self.get_filtered_data_for_analysis()
+        filtered_df = filtered_df[filtered_df['借方'] > 0]
+        
+        if len(filtered_df) == 0:
+            return pd.DataFrame()
+        
+        monthly_total: pd.DataFrame = filtered_df.groupby('月份中文')['借方'].agg(['sum', 'count', 'mean']).reset_index()
+        monthly_total.columns = ['月份', '总金额', '交易次数', '平均金额']
+        
+        month_order: List[str] = ['1月', '2月', '3月', '4月', '5月', '6月', 
+                      '7月', '8月', '9月', '10月', '11月', '12月']
+        
+        monthly_total['月份'] = pd.Categorical(
+            monthly_total['月份'], 
+            categories=month_order, 
+            ordered=True
+        )
+        
+        monthly_total['月份数值'] = monthly_total['月份'].apply(lambda x: month_order.index(x) + 1)
+        
+        return monthly_total.sort_values('月份数值')
+
+    def get_all_records_for_anomaly(self) -> pd.DataFrame:
+        """获取用于异常检测的所有记录"""
+        filtered_df = self.get_filtered_data_for_analysis()
+        
+        if len(filtered_df) == 0:
+            return pd.DataFrame()
+        
+        return filtered_df[
+            ['日期', '科目名称', '二级科目标准', '三级科目', '借方', '费用大类', '部门', '月份中文', '年份']
+        ].copy()
